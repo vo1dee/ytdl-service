@@ -659,6 +659,18 @@ def download_progress_hook(d):
     elif d['status'] == 'finished':
         logger.info("Download complete - Merging formats...")
 
+# Merge the best video-only and audio-only streams; 'best' (muxed) is last resort.
+YOUTUBE_FALLBACK_FORMAT = 'bestvideo*+bestaudio/best'
+
+
+def _format_was_requested(request: DownloadRequest) -> bool:
+    """True when the client sent a format, not just the model default."""
+    fields_set = getattr(request, 'model_fields_set', None)
+    if fields_set is None:
+        fields_set = getattr(request, '__fields_set__', set())
+    return 'format' in fields_set and bool(request.format)
+
+
 def download_youtube_video(request: DownloadRequest, download_id: str, output_template: str):
     """Enhanced YouTube download with working strategies - FIXED VERSION"""
     
@@ -704,7 +716,17 @@ def download_youtube_video(request: DownloadRequest, download_id: str, output_te
         ])
     else:
         clip_format = None
-    
+
+    # YouTube now often serves no muxed (video+audio) formats, e.g. for Shorts,
+    # so plain 'best' fails with "Requested format is not available". Honour the
+    # caller's format when it sent one, and always fall back to merging the best
+    # video-only and audio-only streams.
+    video_format = YOUTUBE_FALLBACK_FORMAT
+    if _format_was_requested(request):
+        video_format = f"{request.format}/{YOUTUBE_FALLBACK_FORMAT}"
+    # 'res' is the smaller dimension, so vertical Shorts are capped correctly.
+    video_sort = [f'res:{request.max_height}']
+
     # Track the last error for better diagnostics
     last_error = None
 
@@ -713,7 +735,9 @@ def download_youtube_video(request: DownloadRequest, download_id: str, output_te
         {
             'name': 'Default client selection (yt-dlp defaults)',
             'opts': {
-                'format': clip_format if is_youtube_clips else 'best',
+                'format': clip_format if is_youtube_clips else video_format,
+                'format_sort': [] if is_youtube_clips else video_sort,
+                'merge_output_format': 'mp4',
                 'outtmpl': output_template,
                 'restrictfilenames': True,
                 'retries': YTDL_MAX_RETRIES,
@@ -735,9 +759,9 @@ def download_youtube_video(request: DownloadRequest, download_id: str, output_te
         {
             'name': 'Web client (with format selection)',
             'opts': {
-                'format': clip_format if is_youtube_clips else 'best',
+                'format': clip_format if is_youtube_clips else video_format,
                 'merge_output_format': 'mp4',
-                'format_sort': ['res:1440', 'res:1080', 'res:720', 'res:480', 'res:360'],
+                'format_sort': ['res:1440', 'res:1080', 'res:720', 'res:480', 'res:360'] if is_youtube_clips else video_sort,
                 'format_sort_force': True,  # Enforce the format sort order
                 'prefer_free_formats': False,  # Prefer non-DASH formats first
                 'outtmpl': output_template,
@@ -791,9 +815,9 @@ def download_youtube_video(request: DownloadRequest, download_id: str, output_te
             'name': 'Specific format targeting',
             'opts': {
                 # Simple format selection
-                'format': clip_format if is_youtube_clips else 'best',
+                'format': clip_format if is_youtube_clips else video_format,
                 'merge_output_format': 'mp4',
-                'format_sort': ['res:1080', 'res:720', 'res:480', 'res:360'],
+                'format_sort': ['res:1080', 'res:720', 'res:480', 'res:360'] if is_youtube_clips else video_sort,
                 'outtmpl': output_template,
                 'restrictfilenames': True,
                 'retries': 3,
@@ -818,7 +842,8 @@ def download_youtube_video(request: DownloadRequest, download_id: str, output_te
         {
             'name': 'iOS client with high quality',
             'opts': {
-                'format': clip_format if is_youtube_clips else 'bestvideo[height<=1080]+bestaudio/best',
+                'format': clip_format if is_youtube_clips else video_format,
+                'format_sort': [] if is_youtube_clips else video_sort,
                 'outtmpl': output_template,
                 'restrictfilenames': True,
                 'retries': 2,
