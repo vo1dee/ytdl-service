@@ -157,6 +157,16 @@ class DownloadRequest(BaseModel):
     audio_only: bool = False
     max_height: int = 1080
 
+def _version_key(version: str) -> tuple:
+    """Numeric key for yt-dlp versions: '2026.12.06' == '2026.12.6' < '2026.12.10'."""
+    parts = []
+    for part in version.strip().split('.'):
+        if not part.isdigit():
+            break
+        parts.append(int(part))
+    return tuple(parts)
+
+
 def check_and_update_ytdlp():
     """Check if yt-dlp is up to date and update if necessary"""
     try:
@@ -173,7 +183,7 @@ def check_and_update_ytdlp():
         # Parse the output to get the latest version
         latest_version = latest_version.split("LATEST: ")[1].split("\n")[0].strip()
         
-        if latest_version > current_version:
+        if _version_key(latest_version) > _version_key(current_version):
             logger.info(f"Updating yt-dlp from {current_version} to {latest_version}")
             subprocess.check_call(
                 [sys.executable, "-m", "pip", "install", "--upgrade", "yt-dlp"],

@@ -68,6 +68,11 @@ class ConfigValidator:
             'description': 'yt-dlp update check interval (in seconds)',
             'validator': lambda x: x.isdigit() and int(x) >= 3600  # At least 1 hour
         },
+        'YTDLP_DISABLE_UPDATE': {
+            'default': 'false',
+            'description': 'Disable runtime yt-dlp updates (use the version pinned in requirements.txt)',
+            'validator': lambda x: x.lower() in ('true', 'false', '1', '0', 'yes', 'no')
+        },
         'CLEANUP_INTERVAL': {
             'default': '3600',
             'description': 'File cleanup interval (in seconds)',
